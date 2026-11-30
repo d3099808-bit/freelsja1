@@ -52,6 +52,7 @@ local Config = {
         NoCooldown = true,
         AutoEquip = true,
         TouchHitbox = true,
+        SimulateClick = not UserInputService.TouchEnabled,
         TargetNPCs = false,
         SkipSafeZone = true,
         TeamCheck = true,
@@ -66,6 +67,7 @@ local Config = {
         LookAtTarget = true,
         AutoEquip = true,
         TouchHitbox = true,
+        SimulateClick = not UserInputService.TouchEnabled,
         SkipSafeZone = true,
         TeamCheck = true,
         ShowRing = false,
@@ -671,7 +673,7 @@ local function equipWeaponIfNeeded(char, hum, allowAuto)
     return nil
 end
 
-local function performAttack(myChar, myHum, targetChar, autoEquip, useTouch)
+local function performAttack(myChar, myHum, targetChar, autoEquip, useTouch, allowClick)
     local tool = equipWeaponIfNeeded(myChar, myHum, autoEquip)
     if Config.AutoFight.NoCooldown then
         clearCooldownOnInst(tool)
@@ -684,7 +686,8 @@ local function performAttack(myChar, myHum, targetChar, autoEquip, useTouch)
     if useTouch and targetChar then
         triggerTouchHit(myChar, tool, targetChar)
     end
-    if not isCursorOverMenu() then
+    -- Skip synthetic screen clicks on mobile (prevents opening Delta/executor menu on tap)
+    if allowClick and not isCursorOverMenu() then
         if type(mouse1click) == "function" then
             pcall(mouse1click)
         elseif type(mouse1press) == "function" and type(mouse1release) == "function" then
@@ -1065,7 +1068,7 @@ local function updateAutoFight(dt, now)
     if dist <= Config.AutoFight.AttackRange + 1 and (now - LastAutoAttack) >= Config.AutoFight.AttackDelay then
         LastAutoAttack = now
         AFTrack.Swings += 1
-        performAttack(myChar, myHum, tChar, Config.AutoFight.AutoEquip, Config.AutoFight.TouchHitbox)
+        performAttack(myChar, myHum, tChar, Config.AutoFight.AutoEquip, Config.AutoFight.TouchHitbox, Config.AutoFight.SimulateClick)
     end
 
     return {
@@ -1127,7 +1130,7 @@ local function updateKillaura(now)
 
     if bestDist <= (Config.Killaura.HitRange + 1.0) and (now - LastAuraAttack) >= Config.Killaura.AttackDelay then
         LastAuraAttack = now
-        performAttack(myChar, myHum, bestChar, Config.Killaura.AutoEquip, Config.Killaura.TouchHitbox)
+        performAttack(myChar, myHum, bestChar, Config.Killaura.AutoEquip, Config.Killaura.TouchHitbox, Config.Killaura.SimulateClick)
     end
 
     return {
@@ -1455,7 +1458,7 @@ local function updateAutoFarmKill(dt, now)
         end
 
         if Config.FarmKill.AlsoClick then
-            performAttack(char, hum, tChar, false, Config.AutoFight.TouchHitbox)
+            performAttack(char, hum, tChar, false, Config.AutoFight.TouchHitbox, Config.Killaura.SimulateClick)
         end
     else
         releaseSkillKey()
@@ -2935,6 +2938,7 @@ local function buildUI()
         addSlider(afCard, "Respawn Grace", 0.0, 10.0, Config.AutoFight.RespawnGrace, 1, function(v) Config.AutoFight.RespawnGrace = v end, "s")
         addToggle(afCard, "Auto Equip Tool", Config.AutoFight.AutoEquip, function(v) Config.AutoFight.AutoEquip = v end)
         addToggle(afCard, "Touch Hitbox (Fast)", Config.AutoFight.TouchHitbox, function(v) Config.AutoFight.TouchHitbox = v end)
+        addToggle(afCard, "Simulate M1 Click (PC)", Config.AutoFight.SimulateClick, function(v) Config.AutoFight.SimulateClick = v end)
         addToggle(afCard, "Target Weak NPCs Too", Config.AutoFight.TargetNPCs, function(v) Config.AutoFight.TargetNPCs = v end)
         addToggle(afCard, "Team Check", Config.AutoFight.TeamCheck, function(v) Config.AutoFight.TeamCheck = v end)
         addToggle(afCard, "Override WalkSpeed", Config.AutoFight.OverrideSpeed, function(v) Config.AutoFight.OverrideSpeed = v end)
@@ -2955,6 +2959,7 @@ local function buildUI()
         addToggle(kaCard, "Look At Target", Config.Killaura.LookAtTarget, function(v) Config.Killaura.LookAtTarget = v end)
         addToggle(kaCard, "Auto Equip Tool", Config.Killaura.AutoEquip, function(v) Config.Killaura.AutoEquip = v end)
         addToggle(kaCard, "Touch Hitbox (Fast)", Config.Killaura.TouchHitbox, function(v) Config.Killaura.TouchHitbox = v end)
+        addToggle(kaCard, "Simulate M1 Click (PC)", Config.Killaura.SimulateClick, function(v) Config.Killaura.SimulateClick = v end)
         addToggle(kaCard, "Skip Spawn & SafeZone", Config.Killaura.SkipSafeZone, function(v) Config.Killaura.SkipSafeZone = v end)
         addToggle(kaCard, "Team Check", Config.Killaura.TeamCheck, function(v) Config.Killaura.TeamCheck = v end)
         addToggle(kaCard, "Draw Aura Ring", Config.Killaura.ShowRing, function(v) Config.Killaura.ShowRing = v end)
