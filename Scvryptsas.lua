@@ -117,6 +117,7 @@ local Config = {
         Watermark = true,
         TargetHud = true,
         PreviewTargetHud = false,
+        MobileButton = UserInputService.TouchEnabled,
         FpsBoost = false,
         UnlockFps = false,
         FpsCap = 240,
@@ -1978,6 +1979,20 @@ local function buildUI()
     gui.DisplayOrder = 999999
     mountGuiStealth(gui)
 
+    local vpInit = (Camera and Camera.ViewportSize) or Vector2.new(800, 450)
+    if vpInit.X < 100 or vpInit.Y < 100 then
+        vpInit = Vector2.new(800, 450)
+    end
+    local isTouchDevice = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+    local hasKeyboard = UserInputService.KeyboardEnabled
+    local phoneMode = isTouchDevice or vpInit.X < 920 or vpInit.Y < 560
+
+    local winW = phoneMode and math.clamp(math.floor(vpInit.X - 32), 308, 520) or 760
+    local winH = phoneMode and math.clamp(math.floor(vpInit.Y - 30), 232, 324) or 486
+    local sideW = phoneMode and ((winW < 400) and 112 or 132) or 196
+    local headerH = phoneMode and 44 or 62
+    local showUserBadge = (not phoneMode) or (winH > 272)
+
     local function addStroke(obj, col, th, tr)
         local st = Instance.new("UIStroke", obj)
         st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -1994,28 +2009,52 @@ local function buildUI()
         return g
     end
 
+    local function clampUIPos(target, sPos, delta)
+        local nx = sPos.X.Offset + delta.X
+        local ny = sPos.Y.Offset + delta.Y
+        local cam = Camera or Workspace.CurrentCamera
+        if cam then
+            local vp = cam.ViewportSize
+            if vp.X > 100 and vp.Y > 100 then
+                local ax, ay = target.AnchorPoint.X, target.AnchorPoint.Y
+                local w, h = target.AbsoluteSize.X, target.AbsoluteSize.Y
+                local sx, sy = sPos.X.Scale * vp.X, sPos.Y.Scale * vp.Y
+                local minX = 48 - w + (w * ax) - sx
+                local maxX = vp.X - 48 + (w * ax) - sx
+                local minY = (h * ay) - sy + 2
+                local maxY = vp.Y - 36 + (h * ay) - sy
+                nx = math.clamp(nx, minX, math.max(minX, maxX))
+                ny = math.clamp(ny, minY, math.max(minY, maxY))
+            end
+        end
+        return UDim2.new(sPos.X.Scale, nx, sPos.Y.Scale, ny)
+    end
+
     local function makeHandleDraggable(handle, target)
-        local dragging, dStart, sPos
+        handle.Active = true
+        local dragging, dragInput, dStart, sPos = false, nil, nil, nil
         handle.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                dragging, dStart, sPos = true, inp.Position, target.Position
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                dragging, dragInput, dStart, sPos = true, inp, inp.Position, target.Position
             end
         end)
         track(UserInputService.InputChanged:Connect(function(inp)
-            if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-                local d = inp.Position - dStart
-                target.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + d.X, sPos.Y.Scale, sPos.Y.Offset + d.Y)
+            if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp == dragInput) then
+                target.Position = clampUIPos(target, sPos, inp.Position - dStart)
             end
         end))
         track(UserInputService.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+            if dragging and (inp == dragInput or (inp.UserInputType == Enum.UserInputType.MouseButton1 and dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1)) then
+                dragging, dragInput = false, nil
+            end
         end))
     end
 
     -- 1. WATERMARK HUD (ᴋᴇʏʀᴏx hub | @ROBLOXHVHRU | FPS | MS)
     local wm = Instance.new("Frame", gui)
-    wm.Size = UDim2.fromOffset(386, 30)
-    wm.Position = UDim2.fromOffset(14, 12)
+    wm.Size = UDim2.fromOffset(phoneMode and math.min(310, vpInit.X - 24) or 386, phoneMode and 25 or 30)
+    wm.AnchorPoint = phoneMode and Vector2.new(0.5, 0) or Vector2.new(0, 0)
+    wm.Position = phoneMode and UDim2.new(0.5, 0, 0, 8) or UDim2.fromOffset(14, 12)
     wm.BackgroundColor3 = Config.Colors.Bg
     wm.BackgroundTransparency = 0.08
     wm.BorderSizePixel = 0
@@ -2025,8 +2064,8 @@ local function buildUI()
     addGrad(wm, Color3.fromRGB(16, 18, 25), Color3.fromRGB(9, 10, 14), 90)
 
     local wmAccent = Instance.new("Frame", wm)
-    wmAccent.Size = UDim2.fromOffset(3, 16)
-    wmAccent.Position = UDim2.new(0, 8, 0.5, -8)
+    wmAccent.Size = UDim2.fromOffset(3, phoneMode and 13 or 16)
+    wmAccent.Position = UDim2.new(0, 8, 0.5, phoneMode and -6 or -8)
     wmAccent.BackgroundColor3 = Config.Colors.White
     wmAccent.BorderSizePixel = 0
     Instance.new("UICorner", wmAccent).CornerRadius = UDim.new(1, 0)
@@ -2038,17 +2077,18 @@ local function buildUI()
     wmTxt.BackgroundTransparency = 1
     wmTxt.RichText = true
     wmTxt.TextXAlignment = Enum.TextXAlignment.Left
+    wmTxt.TextTruncate = Enum.TextTruncate.AtEnd
     wmTxt.Font = Enum.Font.GothamBold
-    wmTxt.TextSize = 11
+    wmTxt.TextSize = phoneMode and 10 or 11
     wmTxt.TextColor3 = Config.Colors.Text
     wmTxt.Text = "<b>ᴋᴇʏʀᴏx</b> <font color=\"#98A6C6\">hub</font>  <font color=\"#3A4052\">|</font>  <font color=\"#98A6C6\">@ROBLOXHVHRU</font>  <font color=\"#3A4052\">|</font>  0 FPS"
     makeHandleDraggable(wm, wm)
 
     -- 2. TARGET HUD (Sleek Glass Combat Card with Smooth HP + Damage Trail)
     local tgtHud = Instance.new("Frame", gui)
-    tgtHud.Size = UDim2.fromOffset(296, 74)
+    tgtHud.Size = UDim2.fromOffset(phoneMode and 242 or 296, phoneMode and 62 or 74)
     tgtHud.AnchorPoint = Vector2.new(0.5, 0)
-    tgtHud.Position = UDim2.new(0.5, 0, 0.78, 0)
+    tgtHud.Position = UDim2.new(0.5, 0, phoneMode and 0.68 or 0.78, 0)
     tgtHud.BackgroundColor3 = Config.Colors.Bg
     tgtHud.BackgroundTransparency = 0.06
     tgtHud.BorderSizePixel = 0
@@ -2057,60 +2097,62 @@ local function buildUI()
     local tgtStroke = addStroke(tgtHud, Config.Colors.Border, 1, 0)
     addGrad(tgtHud, Color3.fromRGB(16, 18, 26), Color3.fromRGB(9, 10, 14), 90)
 
+    local avSize = phoneMode and 40 or 48
     local tgtAvatar = Instance.new("ImageLabel", tgtHud)
-    tgtAvatar.Size = UDim2.fromOffset(48, 48)
-    tgtAvatar.Position = UDim2.fromOffset(12, 13)
+    tgtAvatar.Size = UDim2.fromOffset(avSize, avSize)
+    tgtAvatar.Position = UDim2.fromOffset(10, phoneMode and 11 or 13)
     tgtAvatar.BackgroundColor3 = Config.Colors.Card
     tgtAvatar.BorderSizePixel = 0
     Instance.new("UICorner", tgtAvatar).CornerRadius = UDim.new(0, 9)
     local tgtAvatarStroke = addStroke(tgtAvatar, Config.Colors.Border, 1.3, 0.1)
 
+    local tgtLeftX = phoneMode and 58 or 70
     local tgtName = Instance.new("TextLabel", tgtHud)
-    tgtName.Size = UDim2.new(1, -138, 0, 18)
-    tgtName.Position = UDim2.fromOffset(70, 11)
+    tgtName.Size = UDim2.new(1, -(tgtLeftX + 66), 0, 17)
+    tgtName.Position = UDim2.fromOffset(tgtLeftX, phoneMode and 9 or 11)
     tgtName.BackgroundTransparency = 1
     tgtName.TextXAlignment = Enum.TextXAlignment.Left
     tgtName.TextTruncate = Enum.TextTruncate.AtEnd
     tgtName.Font = Enum.Font.GothamBold
-    tgtName.TextSize = 13
+    tgtName.TextSize = phoneMode and 11 or 13
     tgtName.TextColor3 = Config.Colors.White
     tgtName.Text = "Target"
 
     local tgtTier = Instance.new("TextLabel", tgtHud)
-    tgtTier.Size = UDim2.fromOffset(54, 17)
-    tgtTier.Position = UDim2.new(1, -66, 0, 11)
+    tgtTier.Size = UDim2.fromOffset(phoneMode and 46 or 54, phoneMode and 15 or 17)
+    tgtTier.Position = UDim2.new(1, phoneMode and -56 or -66, 0, phoneMode and 9 or 11)
     tgtTier.BackgroundColor3 = Config.Colors.Noob
     tgtTier.BackgroundTransparency = 0.84
     tgtTier.Font = Enum.Font.GothamBold
-    tgtTier.TextSize = 9
+    tgtTier.TextSize = phoneMode and 8 or 9
     tgtTier.TextColor3 = Config.Colors.Noob
     tgtTier.Text = "NOOB"
     Instance.new("UICorner", tgtTier).CornerRadius = UDim.new(0, 5)
     local tgtTierStroke = addStroke(tgtTier, Config.Colors.Noob, 1, 0.55)
 
     local tgtSub = Instance.new("TextLabel", tgtHud)
-    tgtSub.Size = UDim2.new(1, -118, 0, 14)
-    tgtSub.Position = UDim2.fromOffset(70, 31)
+    tgtSub.Size = UDim2.new(1, -(tgtLeftX + 46), 0, 14)
+    tgtSub.Position = UDim2.fromOffset(tgtLeftX, phoneMode and 27 or 31)
     tgtSub.BackgroundTransparency = 1
     tgtSub.TextXAlignment = Enum.TextXAlignment.Left
     tgtSub.Font = Enum.Font.GothamMedium
-    tgtSub.TextSize = 10
+    tgtSub.TextSize = phoneMode and 9 or 10
     tgtSub.TextColor3 = Config.Colors.Muted
     tgtSub.Text = "100 / 100 HP  •  0m"
 
     local tgtPct = Instance.new("TextLabel", tgtHud)
-    tgtPct.Size = UDim2.fromOffset(42, 14)
-    tgtPct.Position = UDim2.new(1, -54, 0, 31)
+    tgtPct.Size = UDim2.fromOffset(38, 14)
+    tgtPct.Position = UDim2.new(1, -48, 0, phoneMode and 27 or 31)
     tgtPct.BackgroundTransparency = 1
     tgtPct.TextXAlignment = Enum.TextXAlignment.Right
     tgtPct.Font = Enum.Font.GothamBold
-    tgtPct.TextSize = 10
+    tgtPct.TextSize = phoneMode and 9 or 10
     tgtPct.TextColor3 = Config.Colors.Accent
     tgtPct.Text = "100%"
 
     local hpTrack = Instance.new("Frame", tgtHud)
-    hpTrack.Size = UDim2.new(1, -82, 0, 7)
-    hpTrack.Position = UDim2.fromOffset(70, 52)
+    hpTrack.Size = UDim2.new(1, -(tgtLeftX + 12), 0, phoneMode and 6 or 7)
+    hpTrack.Position = UDim2.fromOffset(tgtLeftX, phoneMode and 45 or 52)
     hpTrack.BackgroundColor3 = Config.Colors.TrackOff
     hpTrack.BorderSizePixel = 0
     hpTrack.ClipsDescendants = true
@@ -2132,17 +2174,18 @@ local function buildUI()
 
     -- Notifications (Bottom Right with Animated Lifetime Strip)
     local notifHolder = Instance.new("Frame", gui)
-    notifHolder.Size = UDim2.fromOffset(276, 260)
-    notifHolder.Position = UDim2.new(1, -290, 1, -274)
+    local notifW = phoneMode and 216 or 276
+    notifHolder.Size = UDim2.fromOffset(notifW, phoneMode and 190 or 260)
+    notifHolder.Position = UDim2.new(1, -(notifW + 12), 1, phoneMode and -202 or -274)
     notifHolder.BackgroundTransparency = 1
     local nLayout = Instance.new("UIListLayout", notifHolder)
     nLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-    nLayout.Padding = UDim.new(0, 7)
+    nLayout.Padding = UDim.new(0, 6)
 
     local function notify(title, msg, col)
         local accentCol = col or Config.Colors.White
         local card = Instance.new("Frame", notifHolder)
-        card.Size = UDim2.new(1, 0, 0, 48)
+        card.Size = UDim2.new(1, 0, 0, phoneMode and 42 or 48)
         card.BackgroundColor3 = Config.Colors.Panel
         card.BackgroundTransparency = 0.05
         card.BorderSizePixel = 0
@@ -2152,22 +2195,22 @@ local function buildUI()
         addGrad(card, Color3.fromRGB(20, 22, 30), Color3.fromRGB(12, 13, 18), 90)
 
         local bar = Instance.new("Frame", card)
-        bar.Size = UDim2.new(0, 3, 1, -16)
-        bar.Position = UDim2.fromOffset(8, 7)
+        bar.Size = UDim2.new(0, 3, 1, -14)
+        bar.Position = UDim2.fromOffset(7, 6)
         bar.BackgroundColor3 = accentCol
         bar.BorderSizePixel = 0
         Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
         local t = Instance.new("TextLabel", card)
-        t.Size = UDim2.new(1, -24, 0, 15); t.Position = UDim2.fromOffset(18, 7)
+        t.Size = UDim2.new(1, -22, 0, 14); t.Position = UDim2.fromOffset(16, 6)
         t.BackgroundTransparency = 1; t.TextXAlignment = Enum.TextXAlignment.Left
-        t.Font = Enum.Font.GothamBold; t.TextSize = 11; t.TextColor3 = Config.Colors.White; t.Text = title
+        t.Font = Enum.Font.GothamBold; t.TextSize = phoneMode and 10 or 11; t.TextColor3 = Config.Colors.White; t.Text = title
 
         local d = Instance.new("TextLabel", card)
-        d.Size = UDim2.new(1, -24, 0, 13); d.Position = UDim2.fromOffset(18, 24)
+        d.Size = UDim2.new(1, -22, 0, 12); d.Position = UDim2.fromOffset(16, 22)
         d.BackgroundTransparency = 1; d.TextXAlignment = Enum.TextXAlignment.Left
         d.TextTruncate = Enum.TextTruncate.AtEnd
-        d.Font = Enum.Font.Gotham; d.TextSize = 10; d.TextColor3 = Config.Colors.Muted; d.Text = msg or ""
+        d.Font = Enum.Font.Gotham; d.TextSize = phoneMode and 9 or 10; d.TextColor3 = Config.Colors.Muted; d.Text = msg or ""
 
         local prog = Instance.new("Frame", card)
         prog.Size = UDim2.new(1, 0, 0, 2)
@@ -2186,16 +2229,17 @@ local function buildUI()
     end
     NotifyFn = notify
 
-    -- 3. MAIN CLICK-GUI WINDOW (SLEEK OBSIDIAN & SILVER MONOCHROME)
+    -- 3. MAIN CLICK-GUI WINDOW (RESPONSIVE MOBILE + DESKTOP)
     local main = Instance.new("Frame", gui)
     MainMenuRef = main
-    main.Size = UDim2.fromOffset(760, 486)
+    main.Size = UDim2.fromOffset(winW, winH)
     main.AnchorPoint = Vector2.new(0.5, 0.5)
     main.Position = UDim2.new(0.5, 0, 0.5, 0)
     main.BackgroundColor3 = Config.Colors.Bg
     main.BorderSizePixel = 0
     main.ClipsDescendants = true
-    Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+    main.Active = true
+    Instance.new("UICorner", main).CornerRadius = UDim.new(0, phoneMode and 10 or 12)
     addStroke(main, Config.Colors.Border, 1, 0)
     addGrad(main, Color3.fromRGB(12, 13, 18), Color3.fromRGB(7, 8, 12), 135)
 
@@ -2217,29 +2261,31 @@ local function buildUI()
         NumberSequenceKeypoint.new(1, 1),
     })
 
-    -- Left Sidebar (196px wide)
+    -- Left Sidebar (Adaptive Width)
     local sidebar = Instance.new("Frame", main)
-    sidebar.Size = UDim2.new(0, 196, 1, 0)
+    sidebar.Size = UDim2.new(0, sideW, 1, 0)
     sidebar.BackgroundColor3 = Config.Colors.Panel
     sidebar.BorderSizePixel = 0
+    sidebar.Active = true
 
     local sideDiv = Instance.new("Frame", main)
     sideDiv.Size = UDim2.new(0, 1, 1, 0)
-    sideDiv.Position = UDim2.fromOffset(196, 0)
+    sideDiv.Position = UDim2.fromOffset(sideW, 0)
     sideDiv.BackgroundColor3 = Config.Colors.Divider
     sideDiv.BorderSizePixel = 0
 
     local brandDrag = Instance.new("Frame", sidebar)
-    brandDrag.Size = UDim2.new(1, 0, 0, 62)
+    brandDrag.Size = UDim2.new(1, 0, 0, headerH)
     brandDrag.BackgroundTransparency = 1
     makeHandleDraggable(brandDrag, main)
 
+    local logoSz = phoneMode and 24 or 30
     local brandLogo = Instance.new("Frame", brandDrag)
-    brandLogo.Size = UDim2.fromOffset(30, 30)
-    brandLogo.Position = UDim2.fromOffset(14, 16)
+    brandLogo.Size = UDim2.fromOffset(logoSz, logoSz)
+    brandLogo.Position = UDim2.fromOffset(phoneMode and 10 or 14, math.floor((headerH - logoSz) * 0.5))
     brandLogo.BackgroundColor3 = Config.Colors.Card
     brandLogo.BorderSizePixel = 0
-    Instance.new("UICorner", brandLogo).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", brandLogo).CornerRadius = UDim.new(0, phoneMode and 6 or 8)
     addStroke(brandLogo, Config.Colors.BorderBright, 1, 0.25)
     addGrad(brandLogo, Color3.fromRGB(30, 34, 46), Color3.fromRGB(16, 18, 25), 135)
 
@@ -2247,17 +2293,19 @@ local function buildUI()
     brandMark.Size = UDim2.fromScale(1, 1)
     brandMark.BackgroundTransparency = 1
     brandMark.Font = Enum.Font.GothamBlack
-    brandMark.TextSize = 15
+    brandMark.TextSize = phoneMode and 12 or 15
     brandMark.TextColor3 = Config.Colors.White
     brandMark.Text = "K"
 
+    local bTextX = phoneMode and 40 or 52
     local brandTitle = Instance.new("TextLabel", brandDrag)
-    brandTitle.Size = UDim2.new(1, -96, 0, 18)
-    brandTitle.Position = UDim2.fromOffset(52, 14)
+    brandTitle.Size = UDim2.new(1, -(bTextX + (phoneMode and 6 or 44)), 0, 16)
+    brandTitle.Position = UDim2.fromOffset(bTextX, phoneMode and 7 or 14)
     brandTitle.BackgroundTransparency = 1
     brandTitle.TextXAlignment = Enum.TextXAlignment.Left
+    brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
     brandTitle.Font = Enum.Font.GothamBlack
-    brandTitle.TextSize = 14
+    brandTitle.TextSize = phoneMode and 12 or 14
     brandTitle.TextColor3 = Config.Colors.White
     brandTitle.Text = "ᴋᴇʏʀᴏx"
 
@@ -2270,67 +2318,72 @@ local function buildUI()
     brandPill.TextSize = 8
     brandPill.TextColor3 = Config.Colors.Accent
     brandPill.Text = "HUB"
+    brandPill.Visible = not phoneMode
     Instance.new("UICorner", brandPill).CornerRadius = UDim.new(0, 4)
     addStroke(brandPill, Config.Colors.BorderBright, 1, 0.35)
 
     local brandSub = Instance.new("TextLabel", brandDrag)
-    brandSub.Size = UDim2.new(1, -60, 0, 14)
-    brandSub.Position = UDim2.fromOffset(52, 34)
+    brandSub.Size = UDim2.new(1, -(bTextX + 6), 0, 12)
+    brandSub.Position = UDim2.fromOffset(bTextX, phoneMode and 24 or 34)
     brandSub.BackgroundTransparency = 1
     brandSub.TextXAlignment = Enum.TextXAlignment.Left
+    brandSub.TextTruncate = Enum.TextTruncate.AtEnd
     brandSub.Font = Enum.Font.GothamBold
-    brandSub.TextSize = 9
+    brandSub.TextSize = phoneMode and 8 or 9
     brandSub.TextColor3 = Config.Colors.Muted
-    brandSub.Text = Config.TgTag
+    brandSub.Text = phoneMode and "@ROBLOXHVHRU" or Config.TgTag
 
     local sideTopDiv = Instance.new("Frame", sidebar)
     sideTopDiv.Size = UDim2.new(1, 0, 0, 1)
-    sideTopDiv.Position = UDim2.fromOffset(0, 62)
+    sideTopDiv.Position = UDim2.fromOffset(0, headerH)
     sideTopDiv.BackgroundColor3 = Config.Colors.Divider
     sideTopDiv.BorderSizePixel = 0
 
+    local navBottomPad = showUserBadge and (phoneMode and 80 or 100) or 46
     local navList = Instance.new("Frame", sidebar)
-    navList.Size = UDim2.new(1, -20, 1, -162)
-    navList.Position = UDim2.fromOffset(10, 72)
+    navList.Size = UDim2.new(1, phoneMode and -12 or -20, 1, -(headerH + navBottomPad))
+    navList.Position = UDim2.fromOffset(phoneMode and 6 or 10, headerH + (phoneMode and 8 or 10))
     navList.BackgroundTransparency = 1
     local nl = Instance.new("UIListLayout", navList)
-    nl.Padding = UDim.new(0, 6)
+    nl.Padding = UDim.new(0, phoneMode and 4 or 6)
 
-    local userBadge = Instance.new("Frame", sidebar)
-    userBadge.Size = UDim2.new(1, -20, 0, 34)
-    userBadge.Position = UDim2.new(0, 10, 1, -80)
-    userBadge.BackgroundColor3 = Config.Colors.Input
-    userBadge.BorderSizePixel = 0
-    Instance.new("UICorner", userBadge).CornerRadius = UDim.new(0, 8)
-    addStroke(userBadge, Config.Colors.Border, 1, 0.25)
+    if showUserBadge then
+        local userBadge = Instance.new("Frame", sidebar)
+        userBadge.Size = UDim2.new(1, phoneMode and -12 or -20, 0, phoneMode and 28 or 34)
+        userBadge.Position = UDim2.new(0, phoneMode and 6 or 10, 1, phoneMode and -68 or -80)
+        userBadge.BackgroundColor3 = Config.Colors.Input
+        userBadge.BorderSizePixel = 0
+        Instance.new("UICorner", userBadge).CornerRadius = UDim.new(0, 8)
+        addStroke(userBadge, Config.Colors.Border, 1, 0.25)
 
-    local statusDot = Instance.new("Frame", userBadge)
-    statusDot.Size = UDim2.fromOffset(7, 7)
-    statusDot.Position = UDim2.new(0, 11, 0.5, -3)
-    statusDot.BackgroundColor3 = Config.Colors.Noob
-    statusDot.BorderSizePixel = 0
-    Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
+        local statusDot = Instance.new("Frame", userBadge)
+        statusDot.Size = UDim2.fromOffset(7, 7)
+        statusDot.Position = UDim2.new(0, 10, 0.5, -3)
+        statusDot.BackgroundColor3 = Config.Colors.Noob
+        statusDot.BorderSizePixel = 0
+        Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
 
-    local userNameLbl = Instance.new("TextLabel", userBadge)
-    userNameLbl.Size = UDim2.new(1, -30, 1, 0)
-    userNameLbl.Position = UDim2.fromOffset(25, 0)
-    userNameLbl.BackgroundTransparency = 1
-    userNameLbl.TextXAlignment = Enum.TextXAlignment.Left
-    userNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    userNameLbl.Font = Enum.Font.GothamMedium
-    userNameLbl.TextSize = 10
-    userNameLbl.TextColor3 = Config.Colors.Text
-    userNameLbl.Text = LocalPlayer and LocalPlayer.DisplayName or "Player"
+        local userNameLbl = Instance.new("TextLabel", userBadge)
+        userNameLbl.Size = UDim2.new(1, -26, 1, 0)
+        userNameLbl.Position = UDim2.fromOffset(22, 0)
+        userNameLbl.BackgroundTransparency = 1
+        userNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+        userNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        userNameLbl.Font = Enum.Font.GothamMedium
+        userNameLbl.TextSize = phoneMode and 9 or 10
+        userNameLbl.TextColor3 = Config.Colors.Text
+        userNameLbl.Text = LocalPlayer and LocalPlayer.DisplayName or "Player"
+    end
 
     local unloadBtn = Instance.new("TextButton", sidebar)
-    unloadBtn.Size = UDim2.new(1, -20, 0, 30)
-    unloadBtn.Position = UDim2.new(0, 10, 1, -40)
+    unloadBtn.Size = UDim2.new(1, phoneMode and -12 or -20, 0, phoneMode and 26 or 30)
+    unloadBtn.Position = UDim2.new(0, phoneMode and 6 or 10, 1, phoneMode and -34 or -40)
     unloadBtn.BackgroundColor3 = Config.Colors.Card
     unloadBtn.AutoButtonColor = false
     unloadBtn.Font = Enum.Font.GothamBold
-    unloadBtn.TextSize = 11
+    unloadBtn.TextSize = phoneMode and 10 or 11
     unloadBtn.TextColor3 = Config.Colors.Pro
-    unloadBtn.Text = "Unload Script"
+    unloadBtn.Text = phoneMode and "Unload" or "Unload Script"
     Instance.new("UICorner", unloadBtn).CornerRadius = UDim.new(0, 8)
     local unloadStroke = addStroke(unloadBtn, Config.Colors.Border, 1, 0)
     unloadBtn.MouseEnter:Connect(function()
@@ -2342,51 +2395,56 @@ local function buildUI()
         tween(unloadStroke, TI_Fast, { Color = Config.Colors.Border })
     end)
 
-    -- Right Content Area (strictly bounded at X = 197)
+    -- Right Content Area
     local rightPane = Instance.new("Frame", main)
-    rightPane.Size = UDim2.new(1, -197, 1, 0)
-    rightPane.Position = UDim2.fromOffset(197, 0)
+    rightPane.Size = UDim2.new(1, -(sideW + 1), 1, 0)
+    rightPane.Position = UDim2.fromOffset(sideW + 1, 0)
     rightPane.BackgroundTransparency = 1
 
     local header = Instance.new("Frame", rightPane)
-    header.Size = UDim2.new(1, 0, 0, 62)
+    header.Size = UDim2.new(1, 0, 0, headerH)
     header.BackgroundTransparency = 1
     makeHandleDraggable(header, main)
 
     local pageTitle = Instance.new("TextLabel", header)
-    pageTitle.Size = UDim2.new(1, -138, 0, 22)
-    pageTitle.Position = UDim2.fromOffset(18, 12)
+    pageTitle.Size = UDim2.new(1, phoneMode and -54 or -138, 0, phoneMode and 18 or 22)
+    pageTitle.Position = UDim2.fromOffset(phoneMode and 12 or 18, phoneMode and 6 or 12)
     pageTitle.BackgroundTransparency = 1
     pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+    pageTitle.TextTruncate = Enum.TextTruncate.AtEnd
     pageTitle.Font = Enum.Font.GothamBold
-    pageTitle.TextSize = 16
+    pageTitle.TextSize = phoneMode and 14 or 16
     pageTitle.TextColor3 = Config.Colors.White
     pageTitle.Text = "Auto Fight"
 
     local pageSub = Instance.new("TextLabel", header)
-    pageSub.Size = UDim2.new(1, -138, 0, 14)
-    pageSub.Position = UDim2.fromOffset(18, 35)
+    pageSub.Size = UDim2.new(1, phoneMode and -54 or -138, 0, 13)
+    pageSub.Position = UDim2.fromOffset(phoneMode and 12 or 18, phoneMode and 24 or 35)
     pageSub.BackgroundTransparency = 1
     pageSub.TextXAlignment = Enum.TextXAlignment.Left
+    pageSub.TextTruncate = Enum.TextTruncate.AtEnd
     pageSub.Font = Enum.Font.Gotham
-    pageSub.TextSize = 10
+    pageSub.TextSize = phoneMode and 9 or 10
     pageSub.TextColor3 = Config.Colors.Muted
-    pageSub.Text = "Weakest target farming & closest aura"
+    pageSub.Text = phoneMode and "Drag bar to move menu" or "Weakest target farming & closest aura"
 
-    local keyHint = Instance.new("TextLabel", header)
-    keyHint.Size = UDim2.fromOffset(64, 22)
-    keyHint.Position = UDim2.new(1, -110, 0.5, -11)
-    keyHint.BackgroundColor3 = Config.Colors.Input
-    keyHint.Font = Enum.Font.GothamBold
-    keyHint.TextSize = 9
-    keyHint.TextColor3 = Config.Colors.Muted
-    keyHint.Text = "RSHIFT"
-    Instance.new("UICorner", keyHint).CornerRadius = UDim.new(0, 6)
-    addStroke(keyHint, Config.Colors.Border, 1, 0.15)
+    if not phoneMode and hasKeyboard then
+        local keyHint = Instance.new("TextLabel", header)
+        keyHint.Size = UDim2.fromOffset(64, 22)
+        keyHint.Position = UDim2.new(1, -110, 0.5, -11)
+        keyHint.BackgroundColor3 = Config.Colors.Input
+        keyHint.Font = Enum.Font.GothamBold
+        keyHint.TextSize = 9
+        keyHint.TextColor3 = Config.Colors.Muted
+        keyHint.Text = "RSHIFT"
+        Instance.new("UICorner", keyHint).CornerRadius = UDim.new(0, 6)
+        addStroke(keyHint, Config.Colors.Border, 1, 0.15)
+    end
 
+    local closeSz = phoneMode and 28 or 26
     local closeBtn = Instance.new("TextButton", header)
-    closeBtn.Size = UDim2.fromOffset(26, 26)
-    closeBtn.Position = UDim2.new(1, -38, 0.5, -13)
+    closeBtn.Size = UDim2.fromOffset(closeSz, closeSz)
+    closeBtn.Position = UDim2.new(1, -(closeSz + 10), 0.5, -math.floor(closeSz * 0.5))
     closeBtn.BackgroundColor3 = Config.Colors.Card
     closeBtn.AutoButtonColor = false
     closeBtn.Font = Enum.Font.GothamBold
@@ -2406,15 +2464,41 @@ local function buildUI()
 
     local div = Instance.new("Frame", rightPane)
     div.Size = UDim2.new(1, 0, 0, 1)
-    div.Position = UDim2.fromOffset(0, 62)
+    div.Position = UDim2.fromOffset(0, headerH)
     div.BackgroundColor3 = Config.Colors.Divider
     div.BorderSizePixel = 0
 
     local pagesHost = Instance.new("Frame", rightPane)
-    pagesHost.Size = UDim2.new(1, 0, 1, -63)
-    pagesHost.Position = UDim2.fromOffset(0, 63)
+    pagesHost.Size = UDim2.new(1, 0, 1, -(headerH + 1))
+    pagesHost.Position = UDim2.fromOffset(0, headerH + 1)
     pagesHost.BackgroundTransparency = 1
     pagesHost.ClipsDescendants = true
+
+    -- Floating Mobile Toggle Pill (Tap = Open/Close Menu, Drag = Move Anywhere)
+    local mobBtn = Instance.new("Frame", gui)
+    mobBtn.Size = UDim2.fromOffset(44, 44)
+    mobBtn.Position = UDim2.new(1, -56, 0.20, 0)
+    mobBtn.BackgroundColor3 = Config.Colors.Panel
+    mobBtn.BackgroundTransparency = 0.08
+    mobBtn.BorderSizePixel = 0
+    mobBtn.Active = true
+    mobBtn.Visible = Config.HUD.MobileButton
+    Instance.new("UICorner", mobBtn).CornerRadius = UDim.new(0, 12)
+    local mobStroke = addStroke(mobBtn, Config.Colors.BorderBright, 1.2, 0.1)
+    addGrad(mobBtn, Color3.fromRGB(26, 30, 42), Color3.fromRGB(12, 13, 18), 135)
+
+    local mobLbl = Instance.new("TextLabel", mobBtn)
+    mobLbl.Size = UDim2.fromScale(1, 1)
+    mobLbl.BackgroundTransparency = 1
+    mobLbl.Font = Enum.Font.GothamBlack
+    mobLbl.TextSize = 18
+    mobLbl.TextColor3 = Config.Colors.White
+    mobLbl.Text = "K"
+
+    local function syncMobVisual()
+        mobStroke.Color = MenuVisible and Config.Colors.White or Config.Colors.BorderBright
+        mobLbl.TextColor3 = MenuVisible and Config.Colors.White or Config.Colors.AccentAlt
+    end
 
     local function toggleMenu(force)
         MenuVisible = (force ~= nil) and force or not MenuVisible
@@ -2425,8 +2509,35 @@ local function buildUI()
         else
             main.Visible = false
         end
+        syncMobVisual()
     end
     closeBtn.MouseButton1Click:Connect(function() toggleMenu(false) end)
+    syncMobVisual()
+
+    do
+        local mDrag, mInput, mStart, mPos, mMoved = false, nil, nil, nil, false
+        mobBtn.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                mDrag, mInput, mStart, mPos, mMoved = true, inp, inp.Position, mobBtn.Position, false
+            end
+        end)
+        track(UserInputService.InputChanged:Connect(function(inp)
+            if mDrag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp == mInput) then
+                local d = inp.Position - mStart
+                if math.abs(d.X) > 6 or math.abs(d.Y) > 6 then mMoved = true end
+                if mMoved then
+                    mobBtn.Position = clampUIPos(mobBtn, mPos, d)
+                end
+            end
+        end))
+        track(UserInputService.InputEnded:Connect(function(inp)
+            if mDrag and (inp == mInput or (inp.UserInputType == Enum.UserInputType.MouseButton1 and mInput and mInput.UserInputType == Enum.UserInputType.MouseButton1)) then
+                local wasTap = not mMoved
+                mDrag, mInput = false, nil
+                if wasTap then toggleMenu() end
+            end
+        end))
+    end
 
     -- UI Builders (explicit AbsoluteContentSize layout = zero overlap bugs)
     local tabs, activeTab = {}, nil
@@ -2443,12 +2554,12 @@ local function buildUI()
         end
         activeTab = obj
         pageTitle.Text = obj.Name
-        pageSub.Text = obj.Sub
+        pageSub.Text = phoneMode and (obj.Sub .. " • drag top bar") or obj.Sub
     end
 
     local function createTab(name, iconKind, subtitle)
         local btn = Instance.new("TextButton", navList)
-        btn.Size = UDim2.new(1, 0, 0, 38)
+        btn.Size = UDim2.new(1, 0, 0, phoneMode and 31 or 38)
         btn.BackgroundColor3 = Config.Colors.Panel
         btn.AutoButtonColor = false
         btn.Text = ""
@@ -2456,22 +2567,23 @@ local function buildUI()
         local btnStroke = addStroke(btn, Config.Colors.Border, 1, 1)
 
         local ind = Instance.new("Frame", btn)
-        ind.Size = UDim2.fromOffset(3, 20)
-        ind.Position = UDim2.new(0, 5, 0.5, -10)
+        ind.Size = UDim2.fromOffset(3, phoneMode and 16 or 20)
+        ind.Position = UDim2.new(0, 4, 0.5, phoneMode and -8 or -10)
         ind.BackgroundColor3 = Config.Colors.White
         ind.Visible = false
         Instance.new("UICorner", ind).CornerRadius = UDim.new(1, 0)
 
         local iconFrame, setIconCol = buildNavIcon(btn, iconKind, Config.Colors.Muted)
-        iconFrame.Position = UDim2.new(0, 14, 0.5, -8)
+        iconFrame.Position = UDim2.new(0, phoneMode and 10 or 14, 0.5, -8)
 
         local lbl = Instance.new("TextLabel", btn)
-        lbl.Size = UDim2.new(1, -42, 1, 0)
-        lbl.Position = UDim2.fromOffset(38, 0)
+        lbl.Size = UDim2.new(1, phoneMode and -32 or -42, 1, 0)
+        lbl.Position = UDim2.fromOffset(phoneMode and 30 or 38, 0)
         lbl.BackgroundTransparency = 1
         lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
         lbl.Font = Enum.Font.GothamBold
-        lbl.TextSize = 12
+        lbl.TextSize = phoneMode and 10 or 12
         lbl.TextColor3 = Config.Colors.Muted
         lbl.Text = name
 
@@ -2479,32 +2591,37 @@ local function buildUI()
         scroll.Size = UDim2.fromScale(1, 1)
         scroll.BackgroundTransparency = 1
         scroll.BorderSizePixel = 0
-        scroll.ScrollBarThickness = 3
+        scroll.ScrollBarThickness = phoneMode and 4 or 3
         scroll.ScrollBarImageColor3 = Config.Colors.BorderBright
         scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
         scroll.Visible = false
 
-        -- Clean 2-column grid: 14px left, 12px center gap, 16px right clearance
         local leftCol = Instance.new("Frame", scroll)
-        leftCol.Size = UDim2.new(0.5, -21, 0, 0)
-        leftCol.Position = UDim2.fromOffset(14, 14)
         leftCol.BackgroundTransparency = 1
         local leftLay = Instance.new("UIListLayout", leftCol)
-        leftLay.Padding = UDim.new(0, 12)
+        leftLay.Padding = UDim.new(0, phoneMode and 10 or 12)
 
         local rightCol = Instance.new("Frame", scroll)
-        rightCol.Size = UDim2.new(0.5, -21, 0, 0)
-        rightCol.Position = UDim2.new(0.5, 5, 0, 14)
         rightCol.BackgroundTransparency = 1
         local rightLay = Instance.new("UIListLayout", rightCol)
-        rightLay.Padding = UDim.new(0, 12)
+        rightLay.Padding = UDim.new(0, phoneMode and 10 or 12)
 
         local function syncCanvas()
             local lh = leftLay.AbsoluteContentSize.Y
             local rh = rightLay.AbsoluteContentSize.Y
-            leftCol.Size = UDim2.new(0.5, -21, 0, lh)
-            rightCol.Size = UDim2.new(0.5, -21, 0, rh)
-            scroll.CanvasSize = UDim2.fromOffset(0, math.max(lh, rh) + 28)
+            if phoneMode then
+                leftCol.Position = UDim2.fromOffset(10, 10)
+                leftCol.Size = UDim2.new(1, -22, 0, lh)
+                rightCol.Position = UDim2.fromOffset(10, lh + 20)
+                rightCol.Size = UDim2.new(1, -22, 0, rh)
+                scroll.CanvasSize = UDim2.fromOffset(0, lh + rh + 32)
+            else
+                leftCol.Position = UDim2.fromOffset(14, 14)
+                leftCol.Size = UDim2.new(0.5, -21, 0, lh)
+                rightCol.Position = UDim2.new(0.5, 5, 0, 14)
+                rightCol.Size = UDim2.new(0.5, -21, 0, rh)
+                scroll.CanvasSize = UDim2.fromOffset(0, math.max(lh, rh) + 28)
+            end
         end
         leftLay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvas)
         rightLay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncCanvas)
@@ -2537,17 +2654,17 @@ local function buildUI()
         addGrad(card, Color3.fromRGB(22, 24, 32), Color3.fromRGB(16, 17, 23), 90)
 
         local pad = Instance.new("UIPadding", card)
-        pad.PaddingLeft = UDim.new(0, 13); pad.PaddingRight = UDim.new(0, 13)
-        pad.PaddingTop = UDim.new(0, 11); pad.PaddingBottom = UDim.new(0, 12)
+        pad.PaddingLeft = UDim.new(0, phoneMode and 11 or 13); pad.PaddingRight = UDim.new(0, phoneMode and 11 or 13)
+        pad.PaddingTop = UDim.new(0, 10); pad.PaddingBottom = UDim.new(0, 11)
 
         local lay = Instance.new("UIListLayout", card)
         lay.Padding = UDim.new(0, 8)
         lay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-            card.Size = UDim2.new(1, 0, 0, lay.AbsoluteContentSize.Y + 23)
+            card.Size = UDim2.new(1, 0, 0, lay.AbsoluteContentSize.Y + 21)
         end)
 
         local hdr = Instance.new("Frame", card)
-        hdr.Size = UDim2.new(1, 0, 0, 22)
+        hdr.Size = UDim2.new(1, 0, 0, 21)
         hdr.BackgroundTransparency = 1
 
         local accentBar = Instance.new("Frame", hdr)
@@ -2558,15 +2675,15 @@ local function buildUI()
         Instance.new("UICorner", accentBar).CornerRadius = UDim.new(1, 0)
 
         local h = Instance.new("TextLabel", hdr)
-        h.Size = UDim2.new(1, -10, 0, 18)
+        h.Size = UDim2.new(1, -10, 0, 17)
         h.Position = UDim2.fromOffset(9, 0)
         h.BackgroundTransparency = 1; h.TextXAlignment = Enum.TextXAlignment.Left
         h.TextTruncate = Enum.TextTruncate.AtEnd
-        h.Font = Enum.Font.GothamBold; h.TextSize = 12; h.TextColor3 = Config.Colors.White; h.Text = title
+        h.Font = Enum.Font.GothamBold; h.TextSize = phoneMode and 11 or 12; h.TextColor3 = Config.Colors.White; h.Text = title
 
         local sep = Instance.new("Frame", hdr)
         sep.Size = UDim2.new(1, 0, 0, 1)
-        sep.Position = UDim2.fromOffset(0, 21)
+        sep.Position = UDim2.fromOffset(0, 20)
         sep.BackgroundColor3 = Config.Colors.Divider
         sep.BorderSizePixel = 0
 
@@ -2579,27 +2696,29 @@ local function buildUI()
 
     local function addToggle(card, text, init, cb, bindId)
         local state = init
+        local showBind = bindId and hasKeyboard
         local row = Instance.new("Frame", card)
-        row.Size = UDim2.new(1, 0, 0, 24)
+        row.Size = UDim2.new(1, 0, 0, phoneMode and 27 or 24)
         row.BackgroundTransparency = 1
 
         local lbl = Instance.new("TextLabel", row)
-        lbl.Size = UDim2.new(1, bindId and -98 or -44, 1, 0)
+        lbl.Size = UDim2.new(1, showBind and -98 or -48, 1, 0)
         lbl.BackgroundTransparency = 1; lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.TextTruncate = Enum.TextTruncate.AtEnd
         lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 11; lbl.TextColor3 = Config.Colors.Text; lbl.Text = text
 
         local trackBg = Instance.new("TextButton", row)
-        trackBg.Size = UDim2.fromOffset(38, 18)
-        trackBg.Position = UDim2.new(1, -38, 0.5, -9)
+        trackBg.Size = UDim2.fromOffset(40, phoneMode and 20 or 18)
+        trackBg.Position = UDim2.new(1, -40, 0.5, phoneMode and -10 or -9)
         trackBg.BackgroundColor3 = state and Config.Colors.White or Config.Colors.TrackOff
         trackBg.AutoButtonColor = false; trackBg.Text = ""
         Instance.new("UICorner", trackBg).CornerRadius = UDim.new(1, 0)
         local trackStroke = addStroke(trackBg, state and Config.Colors.White or Config.Colors.Border, 1, state and 0.6 or 0.1)
 
+        local kSz = phoneMode and 14 or 12
         local knob = Instance.new("Frame", trackBg)
-        knob.Size = UDim2.fromOffset(12, 12)
-        knob.Position = state and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+        knob.Size = UDim2.fromOffset(kSz, kSz)
+        knob.Position = state and UDim2.fromOffset(40 - kSz - 3, 3) or UDim2.fromOffset(3, 3)
         knob.BackgroundColor3 = state and Config.Colors.Bg or Config.Colors.Muted
         Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
@@ -2607,15 +2726,15 @@ local function buildUI()
             state = v
             tween(trackBg, TI_Fast, { BackgroundColor3 = v and Config.Colors.White or Config.Colors.TrackOff })
             tween(trackStroke, TI_Fast, { Color = v and Config.Colors.White or Config.Colors.Border, Transparency = v and 0.6 or 0.1 })
-            tween(knob, TI_Fast, { Position = v and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3), BackgroundColor3 = v and Config.Colors.Bg or Config.Colors.Muted })
+            tween(knob, TI_Fast, { Position = v and UDim2.fromOffset(40 - kSz - 3, 3) or UDim2.fromOffset(3, 3), BackgroundColor3 = v and Config.Colors.Bg or Config.Colors.Muted })
             cb(v)
         end
         trackBg.MouseButton1Click:Connect(function() setVal(not state) end)
 
-        if bindId then
+        if showBind then
             local kb = Instance.new("TextButton", row)
             kb.Size = UDim2.fromOffset(48, 18)
-            kb.Position = UDim2.new(1, -90, 0.5, -9)
+            kb.Position = UDim2.new(1, -92, 0.5, -9)
             kb.BackgroundColor3 = Config.Colors.Input
             kb.AutoButtonColor = false
             kb.Font = Enum.Font.GothamBold; kb.TextSize = 9; kb.TextColor3 = Config.Colors.Muted
@@ -2648,7 +2767,7 @@ local function buildUI()
     local function addSlider(card, text, minV, maxV, init, dec, cb, unit)
         local val = init
         local wrap = Instance.new("Frame", card)
-        wrap.Size = UDim2.new(1, 0, 0, 36)
+        wrap.Size = UDim2.new(1, 0, 0, phoneMode and 41 or 36)
         wrap.BackgroundTransparency = 1
 
         local lbl = Instance.new("TextLabel", wrap)
@@ -2668,9 +2787,12 @@ local function buildUI()
         vLbl.Font = Enum.Font.GothamBold; vLbl.TextSize = 10; vLbl.TextColor3 = Config.Colors.Accent
 
         local hit = Instance.new("Frame", wrap)
-        hit.Size = UDim2.new(1, 0, 0, 16); hit.Position = UDim2.fromOffset(0, 19); hit.BackgroundTransparency = 1
+        hit.Size = UDim2.new(1, 0, 0, phoneMode and 22 or 16)
+        hit.Position = UDim2.fromOffset(0, 18)
+        hit.BackgroundTransparency = 1
+        hit.Active = true
         local bar = Instance.new("Frame", hit)
-        bar.Size = UDim2.new(1, 0, 0, 5); bar.Position = UDim2.new(0, 0, 0.5, -2)
+        bar.Size = UDim2.new(1, 0, 0, phoneMode and 6 or 5); bar.Position = UDim2.new(0, 0, 0.5, phoneMode and -3 or -2)
         bar.BackgroundColor3 = Config.Colors.TrackOff; bar.BorderSizePixel = 0
         Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
@@ -2679,8 +2801,9 @@ local function buildUI()
         Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
         addGrad(fill, Config.Colors.AccentAlt, Config.Colors.White, 0)
 
+        local tBase = phoneMode and 14 or 11
         local thumb = Instance.new("Frame", bar)
-        thumb.Size = UDim2.fromOffset(11, 11)
+        thumb.Size = UDim2.fromOffset(tBase, tBase)
         thumb.AnchorPoint = Vector2.new(0.5, 0.5)
         thumb.Position = UDim2.new(0, 0, 0.5, 0)
         thumb.BackgroundColor3 = Config.Colors.White
@@ -2700,22 +2823,28 @@ local function buildUI()
         end
         apply((init - minV) / math.max(maxV - minV, 0.001))
 
-        local drag = false
+        local drag, dragInp = false, nil
         local function upd(x) apply((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1)) end
-        hit.MouseEnter:Connect(function() tween(thumb, TI_Fast, { Size = UDim2.fromOffset(13, 13) }) end)
-        hit.MouseLeave:Connect(function() if not drag then tween(thumb, TI_Fast, { Size = UDim2.fromOffset(11, 11) }) end end)
+        hit.MouseEnter:Connect(function() tween(thumb, TI_Fast, { Size = UDim2.fromOffset(tBase + 2, tBase + 2) }) end)
+        hit.MouseLeave:Connect(function() if not drag then tween(thumb, TI_Fast, { Size = UDim2.fromOffset(tBase, tBase) }) end end)
         hit.InputBegan:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-                drag = true
-                tween(thumb, TI_Fast, { Size = UDim2.fromOffset(14, 14) })
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                drag, dragInp = true, inp
+                if activeTab then activeTab.Page.ScrollingEnabled = false end
+                tween(thumb, TI_Fast, { Size = UDim2.fromOffset(tBase + 3, tBase + 3) })
                 upd(inp.Position.X)
             end
         end)
-        track(UserInputService.InputChanged:Connect(function(inp) if drag and inp.UserInputType == Enum.UserInputType.MouseMovement then upd(inp.Position.X) end end))
+        track(UserInputService.InputChanged:Connect(function(inp)
+            if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp == dragInp) then
+                upd(inp.Position.X)
+            end
+        end))
         track(UserInputService.InputEnded:Connect(function(inp)
-            if inp.UserInputType == Enum.UserInputType.MouseButton1 and drag then
-                drag = false
-                tween(thumb, TI_Fast, { Size = UDim2.fromOffset(11, 11) })
+            if drag and (inp == dragInp or (inp.UserInputType == Enum.UserInputType.MouseButton1 and dragInp and dragInp.UserInputType == Enum.UserInputType.MouseButton1)) then
+                drag, dragInp = false, nil
+                if activeTab then activeTab.Page.ScrollingEnabled = true end
+                tween(thumb, TI_Fast, { Size = UDim2.fromOffset(tBase, tBase) })
             end
         end))
     end
@@ -2910,9 +3039,14 @@ local function buildUI()
         addToggle(hCard, "Preview Target HUD", Config.HUD.PreviewTargetHud, function(v)
             Config.HUD.PreviewTargetHud = v
         end)
+        addToggle(hCard, "Mobile Toggle Button", Config.HUD.MobileButton, function(v)
+            Config.HUD.MobileButton = v
+            mobBtn.Visible = v
+        end)
         addButton(hCard, "Reset HUD Positions", function()
-            wm.Position = UDim2.fromOffset(14, 12)
-            tgtHud.Position = UDim2.new(0.5, 0, 0.78, 0)
+            wm.Position = phoneMode and UDim2.new(0.5, 0, 0, 8) or UDim2.fromOffset(14, 12)
+            tgtHud.Position = UDim2.new(0.5, 0, phoneMode and 0.68 or 0.78, 0)
+            mobBtn.Position = UDim2.new(1, -56, 0.20, 0)
             main.Position = UDim2.new(0.5, 0, 0.5, 0)
         end)
 
@@ -2990,9 +3124,10 @@ local function buildUI()
                 local fpsHex = (fps >= 55 and "#4ADE80") or (fps >= 30 and "#FACC15") or "#F44856"
                 wmTxt.Text = string.format(
                     "<b>ᴋᴇʏʀᴏx</b> <font color=\"#98A6C6\">hub</font>  <font color=\"#3A4052\">|</font>  <font color=\"#98A6C6\">%s</font>  <font color=\"#3A4052\">|</font>  <font color=\"%s\">%d FPS</font>  <font color=\"#3A4052\">|</font>  %d MS",
-                    Config.TgTag, fpsHex, fps, ok and ping or 0
+                    phoneMode and "@ROBLOXHVHRU" or Config.TgTag, fpsHex, fps, ok and ping or 0
                 )
-                wm.Size = UDim2.fromOffset(math.max(336, wmTxt.TextBounds.X + 32), 30)
+                local maxWmW = Camera and math.max(220, Camera.ViewportSize.X - 24) or 460
+                wm.Size = UDim2.fromOffset(math.min(maxWmW, math.max(phoneMode and 248 or 336, wmTxt.TextBounds.X + 30)), phoneMode and 25 or 30)
             end
         end
 
